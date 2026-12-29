@@ -796,7 +796,10 @@ const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 const dateStr=t=>{const d=new Date(t);return d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' à '+hhmm(t);};
+/* Résultats de dés réels saisis par le joueur (réglage « Dés ») : consommés avant tout tirage. */
+const myDice=[];
 function d6(){
+  if(myDice.length)return myDice.shift();
   if(window.__testDice&&window.__testDice.length)return window.__testDice.shift();
   if(window.crypto&&crypto.getRandomValues){
     const a=new Uint32Array(1);let x;
@@ -840,7 +843,7 @@ function migrateParty(s){
 /* Racine : la liste des parties (une ou plusieurs par tome) et la partie ouverte.
    Les données de l'ancienne version (une seule partie du tome 1) deviennent une partie du tome 1. */
 /* Réglages : règles de la maison (à régler selon le livre) et affichage. */
-const CFG_DEFAULT={tutoSeen:false,bagarre:'cumul',titanRound:'ceil',zoom:1,sound:false};
+const CFG_DEFAULT={tutoSeen:false,bagarre:'cumul',titanRound:'ceil',zoom:1,sound:false,realDice:false};
 const CFG=()=>(typeof R!=='undefined'&&R&&R.cfg)||CFG_DEFAULT;
 /* Tomes saisis par le joueur (tome 3 et suivants) : mêmes règles, objets de départ propres. */
 function installCustomTomes(list){
@@ -2213,6 +2216,7 @@ function renderDialog(){
       <h4 class="cfg-h">Affichage</h4>
       ${row('Taille du texte','',seg('zoom',[[0.9,'A−'],[1,'A'],[1.15,'A+'],[1.3,'A++']]))}
       ${row('Bruit des dés','',seg('sound',[['false','Non'],['true','Oui']]))}
+      ${row('Dés','avec de vrais dés, saisissez vos résultats ; seuls les jets d’effets automatiques restent lancés par l’application',seg('realDice',[['false','Application'],['true','Mes dés']]))}
       ${row(`Version ${APP_VERSION}`,isApk()?'':'la version web se met à jour toute seule',isApk()?'<div class="seg"><button class="btn" data-a="updCheck">Rechercher une mise à jour</button></div>':'')}
       ${row('Signaler un problème','avec le détail de la partie en cours','<div class="seg"><button class="btn" data-a="reportOpen">Préparer le signalement</button></div>')}
       ${row('Prise en main','les étapes du premier lancement','<div class="seg"><button class="btn" data-a="tutoOpen">Revoir le tutoriel</button></div>')}
@@ -2265,6 +2269,10 @@ function renderDialog(){
   }else if(d.kind==='choice'){
     h=`<div class="dlg-in"><h3 class="dlg-title" id="dlgTitle">${esc(d.title)}</h3><p>${esc(d.text)}</p>
       <div class="dlg-actions">${d.options.map(o=>`<button class="btn primary" data-a="setLimit" data-n="${o.n}">${esc(o.label)}</button>`).join('')}</div></div>`;
+  }else if(d.kind==='dice'){
+    h=`<div class="dlg-in"><h3 class="dlg-title" id="dlgTitle">Résultat de vos dés</h3>
+      ${d.labels.map((l,i)=>`<div class="cfg-row"><div class="cfg-t">${esc(l)}</div><div class="seg" role="group" aria-label="${esc(l)}">${[1,2,3,4,5,6].map(f=>`<button class="btn ${d.vals[i]===f?'on':''}" data-a="diceSet" data-i="${i}" data-n="${f}" aria-pressed="${d.vals[i]===f}">${f}</button>`).join('')}</div></div>`).join('')}
+      <div class="dlg-actions"><button class="btn" data-a="dlgClose">Annuler</button><button class="btn" data-a="diceAuto">Lancer pour moi</button></div></div>`;
   }else if(d.kind==='info'){
     h=`<div class="dlg-in"><h3 class="dlg-title" id="dlgTitle">${esc(d.title)}</h3><p>${esc(d.text)}</p>
       <div class="dlg-actions"><button class="btn primary" data-a="dlgClose">OK</button></div></div>`;
@@ -2318,6 +2326,28 @@ function render(){
 }
 function setTab(t){ui.tab=t;try{localStorage.setItem(LS_TAB,t);}catch(e){}}
 
+/* ---------- Dés réels ----------
+   Dés demandés au joueur pour une action, dans l'ordre où elle appelle d6(). */
+function diceLabels(a,el){
+  const c=S&&S.combat;
+  if(a==='roll'){const n=int(el.dataset.n);return Array.from({length:n},(_,i)=>n>1?`Dé ${i+1}`:'Dé');}
+  if(a==='testAdr')return ['Test d’Adresse'];
+  if(['testCha','testChaGo','survive','deathSurvive','dblLast','prudentWin'].includes(a))return ['Test de Chance'];
+  if(a==='reroll'||a==='rerollAgain')return ['Relance de l’attaque'];
+  if(a==='assault'&&c&&c.status==='en cours'){
+    const l=['Attaque'];
+    if(situation().b.adr>=2&&!(c.free&&c.turns.length<1))l.push('Esquive');
+    if(c.rollHab&&!c.free)l.push('Habileté adverse');
+    return l;
+  }
+  return null;
+}
+function runWithDice(vals){
+  const d=ui.dlg;closeDlg();
+  myDice.length=0;myDice.push(...vals);
+  try{A[d.act]({dataset:d.data});}finally{myDice.length=0;}
+}
+
 /* ---------- Actions ---------- */
 const CONFIRM={
   newBilly(){S.billy=null;S.combat=null;S.inventory=[];S.history=[];S.para=1;ui.pick=[];setTab('billy');commit();window.scrollTo(0,0);},
@@ -2349,6 +2379,11 @@ const A={
   statInfo(el){openDlg({kind:'stat',key:el.dataset.k});},
   setExact(){const i=document.getElementById('exactIn');const f=ui.dlg&&field(ui.dlg.key);if(!i||!f||i.value.trim()==='')return;const k=ui.dlg.key;const was=S.billy.pv;f.set(clamp(int(i.value),f.min,f.max()));commit();if(k==='pv'&&was>0&&S.billy.pv===0){closeDlg();showDeath();}},
   dlgClose(){closeDlg();},
+  diceSet(el){
+    const d=ui.dlg;d.vals[int(el.dataset.i)]=int(el.dataset.n);
+    if(d.labels.every((_,i)=>d.vals[i]))runWithDice(d.vals);else renderDialog();
+  },
+  diceAuto(){runWithDice([]);},
   confirmOk(){const d=ui.dlg;closeDlg();if(d&&CONFIRM[d.act])CONFIRM[d.act](d.arg);},
   addItem(){
     const i=document.getElementById('itemIn');const n=i&&i.value.trim();if(!n)return;
@@ -2603,7 +2638,11 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-a]');
   if(!el||el.disabled)return;
   const fn=A[el.dataset.a];
-  if(fn){e.preventDefault();fn(el);}
+  if(fn){
+    e.preventDefault();
+    const labels=CFG().realDice?diceLabels(el.dataset.a,el):null;
+    if(labels)openDlg({kind:'dice',labels,vals:[],act:el.dataset.a,data:Object.assign({},el.dataset)});else fn(el);
+  }
 });
 document.addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;
