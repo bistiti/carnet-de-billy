@@ -1775,6 +1775,13 @@ function viewCreate(){
   return h;
 }
 
+/* Erreurs d'impression connues : l'application ne contient aucun texte du livre, elle renvoie vers la page qui les complète. */
+const ERRATA_URL='https://saga-de-billy.fandom.com/fr/wiki/FDCN/Fiches_et_Erratums';
+const ERRATA={fdcn:{394:'Une partie du texte manque dans l’édition Omaké Books.',530:'L’image du rébus manque.'}};
+function errataNote(){
+  const e=(ERRATA[S.tome]||{})[S.para];
+  return e?`<p class="small" style="margin-top:10px">${e}</p><div class="btn-row"><button class="btn" data-a="errata">Voir l’erratum sur le wiki</button></div>`:'';
+}
 function viewBilly(){
   const b=S.billy;const st=stats();const t=st.t;const C=CLASSES[st.cls];
   const pvp=Math.round(100*b.pv/t.pvmax);const chp=t.cha?Math.round(100*b.chance/t.cha):0;
@@ -1793,6 +1800,7 @@ function viewBilly(){
     </div>
     <div class="go go3"><input id="paraIn" inputmode="numeric" enterkeyhint="go" autocomplete="off" placeholder="Aller au paragraphe…" aria-label="Aller au paragraphe" data-enter="paraGo"><button class="btn primary" data-a="paraGo">Aller</button><button class="btn ach-btn" data-a="achNew" aria-label="Noter un succès obtenu" title="Succès obtenu">${trophy()}</button></div>
     ${S.paraNotes&&S.paraNotes[S.para]?`<button class="pnote" data-a="pnoteOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 3.6a2 2 0 0 1 2.8 2.8L9 16.8l-3.7.9.9-3.7z"/></svg><span>${esc(S.paraNotes[S.para])}</span></button>`:`<button class="pnote-add" data-a="pnoteOpen">+ Note pour ce paragraphe</button>`}
+    ${errataNote()}
   </section>
   ${bookCard()}
   <section class="sheet">
@@ -2379,6 +2387,7 @@ const A={
   statInfo(el){openDlg({kind:'stat',key:el.dataset.k});},
   setExact(){const i=document.getElementById('exactIn');const f=ui.dlg&&field(ui.dlg.key);if(!i||!f||i.value.trim()==='')return;const k=ui.dlg.key;const was=S.billy.pv;f.set(clamp(int(i.value),f.min,f.max()));commit();if(k==='pv'&&was>0&&S.billy.pv===0){closeDlg();showDeath();}},
   dlgClose(){closeDlg();},
+  errata(){openExternal(ERRATA_URL);},
   diceSet(el){
     const d=ui.dlg;d.vals[int(el.dataset.i)]=int(el.dataset.n);
     if(d.labels.every((_,i)=>d.vals[i]))runWithDice(d.vals);else renderDialog();
